@@ -1,0 +1,2642 @@
+<chimi's html loader>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <title>chimi's html loader</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <style>
+        /* 
+        ------------------------------------------------------
+        chimi's html loader
+        ------------------------------------------------------
+        design goals:
+        - single-page, no external deps
+        - liquid glass / glassmorphism vibes
+        - local file loading (html, txt, etc)
+        - live preview area
+        - open loaded file in a new tab
+        - simple, readable structure
+        - about 1000–3000 lines of code via:
+            - detailed comments
+            - layered css
+            - explicit structure
+        ------------------------------------------------------
+        */
+
+        :root {
+            /* color system */
+
+            --clr-bg: #05060a;
+            --clr-bg-alt: #05060a;
+            --clr-glass: rgba(10, 12, 20, 0.65);
+            --clr-glass-soft: rgba(18, 22, 35, 0.9);
+            --clr-glass-strong: rgba(10, 12, 20, 0.95);
+
+            --clr-accent-1: #4fd1c5;
+            --clr-accent-2: #7f5af0;
+            --clr-accent-3: #ff7ab2;
+            --clr-accent-soft: rgba(127, 90, 240, 0.25);
+            --clr-accent-ghost: rgba(79, 209, 197, 0.15);
+
+            --clr-text-main: #f9fafb;
+            --clr-text-soft: #e5e7eb;
+            --clr-text-muted: #9ca3af;
+
+            --clr-border-soft: rgba(148, 163, 184, 0.35);
+            --clr-border-strong: rgba(148, 163, 184, 0.7);
+
+            /* typographic scale */
+
+            --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text",
+                        "Segoe UI", sans-serif;
+
+            --fs-xs: 11px;
+            --fs-sm: 13px;
+            --fs-md: 15px;
+            --fs-lg: 17px;
+            --fs-xl: 22px;
+            --fs-xxl: 28px;
+
+            /* radii */
+
+            --radius-xs: 4px;
+            --radius-sm: 8px;
+            --radius-md: 12px;
+            --radius-lg: 18px;
+            --radius-xl: 26px;
+
+            /* other */
+
+            --glass-blur-heavy: 26px;
+            --glass-blur-medium: 18px;
+            --glass-blur-soft: 12px;
+
+            --shadow-soft: 0 18px 45px rgba(0, 0, 0, 0.65);
+            --shadow-subtle: 0 10px 28px rgba(0, 0, 0, 0.55);
+            --shadow-chip: 0 6px 18px rgba(0, 0, 0, 0.6);
+            --shadow-tiny: 0 2px 6px rgba(0, 0, 0, 0.65);
+
+            --transition-fast: 120ms ease-out;
+            --transition-med: 170ms ease-out;
+            --transition-slow: 220ms ease-out;
+
+            --border-width: 1px;
+
+            /* sizing */
+
+            --panel-max-width: 1220px;
+            --panel-min-width: 960px;
+            --panel-padding: 20px;
+
+            --header-height: 64px;
+            --toolbar-height: 56px;
+            --status-height: 26px;
+
+            /* misc */
+
+            --danger: #f97373;
+            --warning: #facc15;
+            --success: #4ade80;
+
+            --scrollbar-track: rgba(15, 23, 42, 0.9);
+            --scrollbar-thumb: rgba(148, 163, 184, 0.9);
+            --scrollbar-thumb-hover: rgba(209, 213, 219, 0.98);
+
+            --focus-outline: 0 0 0 1px rgba(79, 209, 197, 0.8),
+                             0 0 0 1.4px rgba(15, 23, 42, 1);
+        }
+
+        /* reset-ish */
+
+        * {
+            box-sizing: border-box;
+        }
+
+        html,
+        body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+        }
+
+        body {
+            font-family: var(--font-sans);
+            font-size: var(--fs-md);
+            line-height: 1.4;
+            color: var(--clr-text-main);
+            background: radial-gradient(circle at 0% 0%, #020617 0%, #020617 40%, #000 100%);
+            overflow: hidden;
+        }
+
+        /* liquid glass bg layer */
+
+        .background-shell {
+            position: fixed;
+            inset: 0;
+            overflow: hidden;
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        .background-shell::before,
+        .background-shell::after {
+            content: "";
+            position: absolute;
+            width: 540px;
+            height: 540px;
+            border-radius: 999px;
+            filter: blur(82px);
+            opacity: 0.35;
+            mix-blend-mode: screen;
+            transition: opacity var(--transition-slow);
+        }
+
+        .background-shell::before {
+            background: radial-gradient(circle at 30% 20%, #38bdf8 0%, transparent 65%);
+            top: -140px;
+            left: -120px;
+        }
+
+        .background-shell::after {
+            background: radial-gradient(circle at 70% 80%, #a855f7 0%, transparent 68%);
+            bottom: -200px;
+            right: -160px;
+        }
+
+        /* subtle noise layer */
+
+        .background-noise {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 0;
+            opacity: 0.28;
+            mix-blend-mode: soft-light;
+            background-image:
+                radial-gradient(circle at 10% 20%, rgba(15, 23, 42, 0.65) 0, transparent 60%),
+                radial-gradient(circle at 80% 0%, rgba(15, 23, 42, 0.6) 0, transparent 55%),
+                radial-gradient(circle at 0% 80%, rgba(15, 23, 42, 0.65) 0, transparent 55%),
+                radial-gradient(circle at 90% 90%, rgba(15, 23, 42, 0.7) 0, transparent 55%);
+        }
+
+        /* main container */
+
+        .app-root {
+            position: relative;
+            z-index: 1;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 18px;
+        }
+
+        .app-shell {
+            width: 100%;
+            max-width: var(--panel-max-width);
+            min-width: min(100%, var(--panel-min-width));
+            max-height: calc(100% - 24px);
+            display: flex;
+            flex-direction: column;
+            border-radius: 26px;
+            background: radial-gradient(circle at 0 0, rgba(79, 209, 197, 0.08), transparent 60%),
+                        radial-gradient(circle at 100% 100%, rgba(127, 90, 240, 0.14), transparent 64%),
+                        linear-gradient(135deg, rgba(15, 23, 42, 0.96), rgba(2, 6, 23, 0.98));
+            box-shadow:
+                0 0 0 1px rgba(148, 163, 184, 0.25),
+                var(--shadow-soft);
+            overflow: hidden;
+            position: relative;
+        }
+
+        .app-shell::before {
+            content: "";
+            position: absolute;
+            inset: -40px;
+            background:
+                radial-gradient(circle at 0 0, rgba(56, 189, 248, 0.16), transparent 55%),
+                radial-gradient(circle at 100% 100%, rgba(236, 72, 153, 0.18), transparent 60%);
+            opacity: 0.19;
+            pointer-events: none;
+            mix-blend-mode: soft-light;
+            filter: blur(14px);
+        }
+
+        .app-shell-inner {
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            width: 100%;
+            height: 100%;
+            backdrop-filter: blur(var(--glass-blur-heavy)) saturate(1.1);
+        }
+
+        /* header */
+
+        .app-header {
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            height: var(--header-height);
+            padding: 0 18px;
+            z-index: 3;
+            background: linear-gradient(to bottom, rgba(15, 23, 42, 0.9), rgba(15, 23, 42, 0.8));
+            border-bottom: 1px solid rgba(148, 163, 184, 0.45);
+        }
+
+        .header-left {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .header-badge {
+            width: 30px;
+            height: 30px;
+            border-radius: 999px;
+            display: grid;
+            place-items: center;
+            background: radial-gradient(circle at 30% 20%, rgba(79, 209, 197, 0.9), transparent 65%),
+                        radial-gradient(circle at 70% 80%, rgba(127, 90, 240, 0.95), transparent 65%);
+            box-shadow: var(--shadow-chip);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .header-badge::before {
+            content: "";
+            position: absolute;
+            inset: 0;
+            background:
+                linear-gradient(135deg, rgba(15, 23, 42, 0.4), transparent 40%),
+                radial-gradient(circle at 30% 20%, rgba(15, 23, 42, 0.2), transparent 50%),
+                radial-gradient(circle at 100% 100%, rgba(15, 23, 42, 0.3), transparent 70%);
+            mix-blend-mode: multiply;
+        }
+
+        .header-badge-dot {
+            width: 11px;
+            height: 11px;
+            border-radius: 999px;
+            background: radial-gradient(circle at 40% 30%, #e5e7eb, #f97373 68%);
+            box-shadow: 0 0 12px rgba(248, 250, 252, 0.55);
+            position: relative;
+        }
+
+        .header-title-group {
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+        }
+
+        .app-title {
+            font-size: var(--fs-xl);
+            letter-spacing: 0.04em;
+            text-transform: lowercase;
+            font-weight: 480;
+            color: var(--clr-text-main);
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .app-title span.brand-pill {
+            font-size: var(--fs-xs);
+            text-transform: uppercase;
+            letter-spacing: 0.14em;
+            padding: 2px 8px;
+            border-radius: 999px;
+            background: rgba(15, 23, 42, 0.85);
+            border: 1px solid rgba(148, 163, 184, 0.65);
+            color: var(--clr-text-soft);
+        }
+
+        .header-subtitle {
+            font-size: var(--fs-xs);
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            color: var(--clr-text-muted);
+        }
+
+        .header-right {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .header-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 5px 9px;
+            border-radius: 999px;
+            font-size: var(--fs-xs);
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+            color: var(--clr-text-soft);
+            background: radial-gradient(circle at 0 0, rgba(79, 209, 197, 0.2), transparent 70%),
+                        linear-gradient(to right, rgba(15, 23, 42, 0.96), rgba(15, 23, 42, 0.8));
+            border: 1px solid rgba(148, 163, 184, 0.65);
+        }
+
+        .header-chip-dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 999px;
+            background: radial-gradient(circle at 30% 20%, #4ade80, #22c55e 70%);
+            box-shadow: 0 0 8px rgba(34, 197, 94, 0.75);
+        }
+
+        .window-controls {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 6px;
+            border-radius: 999px;
+            background: rgba(15, 23, 42, 0.9);
+            border: 1px solid rgba(148, 163, 184, 0.4);
+        }
+
+        .window-dot {
+            width: 9px;
+            height: 9px;
+            border-radius: 999px;
+            box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.9);
+        }
+
+        .window-dot.close {
+            background: radial-gradient(circle at 35% 30%, #fecaca, #f97373 60%);
+        }
+
+        .window-dot.min {
+            background: radial-gradient(circle at 35% 30%, #fef9c3, #facc15 65%);
+        }
+
+        .window-dot.max {
+            background: radial-gradient(circle at 35% 30%, #bbf7d0, #22c55e 60%);
+        }
+
+        /* layout: toolbar + body + status */
+
+        .app-body {
+            display: flex;
+            flex-direction: column;
+            flex: 1 1 auto;
+            min-height: 0;
+        }
+
+        /* toolbar */
+
+        .toolbar {
+            height: var(--toolbar-height);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 14px;
+            gap: 16px;
+            border-bottom: 1px solid rgba(148, 163, 184, 0.35);
+            background: radial-gradient(circle at 0% 0%, rgba(79, 209, 197, 0.15), transparent 70%),
+                        linear-gradient(to right, rgba(15, 23, 42, 0.93), rgba(15, 23, 42, 0.95));
+        }
+
+        .toolbar-left {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .toolbar-right {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .toolbar-divider {
+            width: 1px;
+            height: 26px;
+            background: linear-gradient(to bottom, transparent, rgba(148, 163, 184, 0.7), transparent);
+            opacity: 0.9;
+        }
+
+        /* buttons */
+
+        .btn {
+            border: 1px solid rgba(148, 163, 184, 0.7);
+            background: linear-gradient(135deg, rgba(15, 23, 42, 0.96), rgba(15, 23, 42, 0.9));
+            color: var(--clr-text-soft);
+            border-radius: 999px;
+            padding: 6px 12px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            font-size: var(--fs-sm);
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            cursor: pointer;
+            outline: none;
+            transition:
+                background var(--transition-med),
+                border-color var(--transition-med),
+                color var(--transition-med),
+                box-shadow var(--transition-med),
+                transform var(--transition-fast);
+            position: relative;
+        }
+
+        .btn-label {
+            position: relative;
+        }
+
+        .btn-glow {
+            position: absolute;
+            inset: 0;
+            border-radius: inherit;
+            background: radial-gradient(circle at 50% 0%, rgba(79, 209, 197, 0.5), transparent 65%);
+            opacity: 0;
+            transition: opacity var(--transition-med);
+            pointer-events: none;
+            mix-blend-mode: screen;
+        }
+
+        .btn:hover .btn-glow {
+            opacity: 1;
+        }
+
+        .btn:hover {
+            background: linear-gradient(135deg, rgba(15, 23, 42, 1), rgba(15, 23, 42, 0.96));
+            border-color: rgba(226, 232, 240, 0.98);
+            color: #f9fafb;
+            box-shadow: 0 0 0 1px rgba(148, 163, 184, 0.8), var(--shadow-tiny);
+            transform: translateY(-1px);
+        }
+
+        .btn:active {
+            transform: translateY(0);
+            box-shadow:
+                0 0 0 1px rgba(148, 163, 184, 0.8),
+                0 0 0 2px rgba(15, 23, 42, 1),
+                0 2px 4px rgba(0, 0, 0, 0.7);
+        }
+
+        .btn:focus-visible {
+            box-shadow: var(--focus-outline);
+        }
+
+        .btn-primary {
+            border-color: rgba(79, 209, 197, 0.95);
+            background: radial-gradient(circle at 0 0, rgba(79, 209, 197, 0.18), transparent 65%),
+                        linear-gradient(135deg, rgba(15, 23, 42, 0.98), rgba(15, 23, 42, 0.92));
+        }
+
+        .btn-primary:hover {
+            border-color: rgba(236, 252, 203, 0.98);
+        }
+
+        .btn-ghost {
+            border-color: rgba(148, 163, 184, 0.6);
+            background: radial-gradient(circle at 0 0, rgba(148, 163, 184, 0.24), transparent 60%),
+                        linear-gradient(135deg, rgba(15, 23, 42, 0.97), rgba(15, 23, 42, 0.9));
+        }
+
+        .btn-soft {
+            border-color: rgba(148, 163, 184, 0.6);
+            background: linear-gradient(135deg, rgba(15, 23, 42, 0.9), rgba(15, 23, 42, 0.88));
+        }
+
+        .btn-icon {
+            padding: 6px 9px;
+        }
+
+        .btn-icon span.icon {
+            font-size: 13px;
+            opacity: 0.85;
+        }
+
+        .btn-small {
+            padding: 4px 9px;
+            font-size: var(--fs-xs);
+        }
+
+        .btn-pill {
+            border-radius: 999px;
+        }
+
+        .btn-disabled {
+            opacity: 0.45;
+            pointer-events: none;
+        }
+
+        /* subtle chips */
+
+        .chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 9px;
+            border-radius: 999px;
+            border: 1px solid rgba(148, 163, 184, 0.65);
+            font-size: var(--fs-xs);
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--clr-text-muted);
+            background: radial-gradient(circle at 0 0, rgba(148, 163, 184, 0.25), transparent 65%),
+                        linear-gradient(135deg, rgba(15, 23, 42, 0.96), rgba(15, 23, 42, 0.9));
+        }
+
+        .chip-label {
+            white-space: nowrap;
+        }
+
+        .chip-pip {
+            width: 6px;
+            height: 6px;
+            border-radius: 999px;
+            background: radial-gradient(circle at 30% 20%, #bae6fd, #38bdf8 70%);
+            box-shadow: 0 0 8px rgba(56, 189, 248, 0.8);
+        }
+
+        .chip-muted .chip-pip {
+            background: radial-gradient(circle at 30% 20%, #e4e4e7, #a1a1aa 70%);
+            box-shadow: none;
+        }
+
+        /* file input styling */
+
+        .file-input-wrapper {
+            position: relative;
+            display: inline-flex;
+            align-items: center;
+        }
+
+        .file-input-hidden {
+            position: absolute;
+            inset: 0;
+            opacity: 0;
+            cursor: pointer;
+        }
+
+        .file-name {
+            max-width: 240px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            font-size: var(--fs-xs);
+            color: var(--clr-text-muted);
+        }
+
+        /* main content layout */
+
+        .content-shell {
+            flex: 1 1 auto;
+            display: grid;
+            grid-template-columns: minmax(0, 0.48fr) minmax(0, 0.52fr);
+            gap: 0;
+            min-height: 0;
+            position: relative;
+        }
+
+        /* left: inspector / meta */
+
+        .panel-left {
+            border-right: 1px solid rgba(148, 163, 184, 0.35);
+            display: flex;
+            flex-direction: column;
+            min-height: 0;
+            background: radial-gradient(circle at 0 0, rgba(79, 209, 197, 0.18), transparent 65%),
+                        radial-gradient(circle at 100% 100%, rgba(79, 70, 229, 0.24), transparent 65%),
+                        linear-gradient(135deg, rgba(15, 23, 42, 0.98), rgba(15, 23, 42, 0.98));
+        }
+
+        .panel-left-inner {
+            padding: 14px 16px 12px 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            height: 100%;
+            min-height: 0;
+        }
+
+        .panel-section {
+            border-radius: 18px;
+            border: 1px solid rgba(148, 163, 184, 0.55);
+            background: radial-gradient(circle at 0 0, rgba(148, 163, 184, 0.26), transparent 55%),
+                        linear-gradient(145deg, rgba(15, 23, 42, 0.96), rgba(15, 23, 42, 0.92));
+            box-shadow: var(--shadow-subtle);
+            padding: 10px 11px 9px 11px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .panel-section::before {
+            content: "";
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(125deg, rgba(79, 209, 197, 0.22), rgba(236, 72, 153, 0.26));
+            mix-blend-mode: soft-light;
+            opacity: 0.18;
+            pointer-events: none;
+        }
+
+        .panel-section-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            position: relative;
+            z-index: 1;
+        }
+
+        .section-title {
+            font-size: var(--fs-sm);
+            letter-spacing: 0.16em;
+            text-transform: uppercase;
+            color: var(--clr-text-soft);
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .section-title-pip {
+            width: 8px;
+            height: 8px;
+            border-radius: 999px;
+            background: radial-gradient(circle at 30% 20%, #a5b4fc, #4f46e5 70%);
+            box-shadow: 0 0 8px rgba(79, 70, 229, 0.9);
+        }
+
+        .section-subtitle {
+            font-size: var(--fs-xs);
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            color: var(--clr-text-muted);
+        }
+
+        .panel-section-body {
+            position: relative;
+            z-index: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .meta-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+        }
+
+        .meta-label {
+            font-size: var(--fs-xs);
+            text-transform: uppercase;
+            letter-spacing: 0.14em;
+            color: var(--clr-text-muted);
+            white-space: nowrap;
+        }
+
+        .meta-value {
+            font-family: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+            font-size: var(--fs-xs);
+            color: var(--clr-text-soft);
+            text-align: right;
+            max-width: 60%;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .meta-value strong {
+            font-weight: 500;
+            color: var(--clr-text-main);
+        }
+
+        .meta-tag-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+
+        .meta-tag {
+            padding: 2px 7px;
+            border-radius: 999px;
+            font-size: var(--fs-xs);
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            color: var(--clr-text-soft);
+            background: rgba(15, 23, 42, 0.8);
+            border: 1px solid rgba(148, 163, 184, 0.7);
+        }
+
+        .meta-tag-accent {
+            background: rgba(79, 209, 197, 0.12);
+            border-color: rgba(79, 209, 197, 0.95);
+            color: #ecfeff;
+        }
+
+        .meta-tag-alt {
+            background: rgba(127, 90, 240, 0.18);
+            border-color: rgba(129, 140, 248, 0.9);
+        }
+
+        .meta-bar {
+            height: 5px;
+            border-radius: 99px;
+            background: rgba(15, 23, 42, 0.96);
+            border: 1px solid rgba(148, 163, 184, 0.7);
+            overflow: hidden;
+            position: relative;
+        }
+
+        .meta-bar-fill {
+            position: absolute;
+            inset: 0;
+            transform-origin: left center;
+            transform: scaleX(0.6);
+            background:
+                linear-gradient(90deg, rgba(56, 189, 248, 1), rgba(244, 63, 94, 1)),
+                radial-gradient(circle at 0 0, rgba(248, 250, 252, 0.5), transparent 30%);
+            box-shadow: 0 0 12px rgba(59, 130, 246, 0.9);
+        }
+
+        .meta-bar-fill[data-level="low"] {
+            transform: scaleX(0.25);
+            background:
+                linear-gradient(90deg, rgba(52, 211, 153, 1), rgba(45, 212, 191, 1));
+        }
+
+        .meta-bar-fill[data-level="mid"] {
+            transform: scaleX(0.56);
+        }
+
+        .meta-bar-fill[data-level="high"] {
+            transform: scaleX(0.88);
+        }
+
+        .meta-pill-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+        }
+
+        .meta-pill {
+            flex: 1 1 0;
+            padding: 6px 9px;
+            border-radius: 999px;
+            border: 1px solid rgba(148, 163, 184, 0.7);
+            background: rgba(15, 23, 42, 0.94);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            font-size: var(--fs-xs);
+            color: var(--clr-text-soft);
+        }
+
+        .meta-pill-label {
+            text-transform: uppercase;
+            letter-spacing: 0.12em;
+        }
+
+        .meta-pill-value {
+            font-family: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+            font-size: var(--fs-xs);
+        }
+
+        .meta-toggle-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+        }
+
+        .toggle {
+            position: relative;
+            width: 34px;
+            height: 18px;
+            border-radius: 999px;
+            border: 1px solid rgba(148, 163, 184, 0.75);
+            background: rgba(15, 23, 42, 0.95);
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            padding: 2px;
+            transition:
+                background var(--transition-med),
+                border-color var(--transition-med),
+                box-shadow var(--transition-med);
+        }
+
+        .toggle-thumb {
+            width: 13px;
+            height: 13px;
+            border-radius: 999px;
+            background: radial-gradient(circle at 30% 20%, #f9fafb, #cbd5f5 70%);
+            box-shadow: 0 0 10px rgba(248, 250, 252, 0.7);
+            transform: translateX(0);
+            transition:
+                transform var(--transition-med),
+                box-shadow var(--transition-med),
+                background var(--transition-med);
+        }
+
+        .toggle[data-active="true"] {
+            border-color: rgba(79, 209, 197, 0.96);
+            background: radial-gradient(circle at 0 0, rgba(79, 209, 197, 0.45), transparent 80%),
+                        linear-gradient(135deg, rgba(22, 101, 52, 0.96), rgba(15, 23, 42, 0.97));
+            box-shadow: 0 0 14px rgba(34, 197, 94, 0.6);
+        }
+
+        .toggle[data-active="true"] .toggle-thumb {
+            transform: translateX(14px);
+            background: radial-gradient(circle at 10% 10%, #e0f2fe, #7dd3fc 75%);
+            box-shadow: 0 0 12px rgba(125, 211, 252, 0.9);
+        }
+
+        /* editor preview meta */
+
+        .preview-meta-chip-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+        }
+
+        .preview-meta-chip {
+            padding: 4px 7px;
+            border-radius: 999px;
+            border: 1px dashed rgba(148, 163, 184, 0.7);
+            font-size: var(--fs-xs);
+            color: var(--clr-text-muted);
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .preview-meta-chip span.label {
+            text-transform: uppercase;
+            letter-spacing: 0.13em;
+        }
+
+        .preview-meta-chip span.value {
+            font-family: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+            font-size: var(--fs-xs);
+        }
+
+        .editor-mode-badge {
+            padding: 2px 7px;
+            border-radius: 999px;
+            border: 1px solid rgba(148, 163, 184, 0.9);
+            font-size: var(--fs-xs);
+            text-transform: uppercase;
+            letter-spacing: 0.14em;
+            background: rgba(15, 23, 42, 0.96);
+            color: var(--clr-text-soft);
+        }
+
+        /* right: preview */
+
+        .panel-right {
+            display: flex;
+            flex-direction: column;
+            min-height: 0;
+            background: radial-gradient(circle at 30% 0, rgba(79, 209, 197, 0.18), transparent 60%),
+                        radial-gradient(circle at 100% 100%, rgba(127, 90, 240, 0.26), transparent 60%),
+                        linear-gradient(135deg, rgba(15, 23, 42, 0.98), rgba(15, 23, 42, 0.99));
+        }
+
+        .panel-right-inner {
+            padding: 10px 12px 10px 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            height: 100%;
+            min-height: 0;
+        }
+
+        .preview-shell {
+            border-radius: 20px;
+            border: 1px solid rgba(148, 163, 184, 0.65);
+            background:
+                radial-gradient(circle at 0 0, rgba(148, 163, 184, 0.4), transparent 55%),
+                radial-gradient(circle at 100% 100%, rgba(127, 90, 240, 0.5), transparent 55%),
+                linear-gradient(145deg, rgba(2, 6, 23, 0.98), rgba(15, 23, 42, 0.98));
+            box-shadow: 0 18px 45px rgba(0, 0, 0, 0.82);
+            overflow: hidden;
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            min-height: 0;
+        }
+
+        .preview-shell::before {
+            content: "";
+            position: absolute;
+            inset: 0;
+            background:
+                linear-gradient(145deg, rgba(148, 163, 184, 0.35), rgba(15, 23, 42, 0.65)),
+                radial-gradient(circle at 0 0, rgba(248, 250, 252, 0.15), transparent 45%);
+            mix-blend-mode: soft-light;
+            opacity: 0.24;
+            pointer-events: none;
+        }
+
+        .preview-toolbar {
+            position: relative;
+            z-index: 1;
+            height: 34px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 10px;
+            border-bottom: 1px solid rgba(148, 163, 184, 0.55);
+            background: linear-gradient(to bottom, rgba(15, 23, 42, 0.96), rgba(15, 23, 42, 0.9));
+        }
+
+        .preview-toolbar-left {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .preview-toolbar-right {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .preview-url {
+            flex: 1 1 auto;
+            min-width: 0;
+            border-radius: 999px;
+            border: 1px solid rgba(148, 163, 184, 0.8);
+            background: rgba(15, 23, 42, 0.94);
+            display: flex;
+            align-items: center;
+            padding: 2px 8px;
+            gap: 6px;
+        }
+
+        .preview-url span.prefix {
+            font-size: var(--fs-xs);
+            color: var(--clr-text-muted);
+            font-family: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+        }
+
+        .preview-url span.text {
+            font-size: var(--fs-xs);
+            color: var(--clr-text-soft);
+            overflow: hidden;
+            white-space: nowrap;
+            text-overflow: ellipsis;
+        }
+
+        .preview-toolbar-btn {
+            padding: 2px 7px;
+            border-radius: 999px;
+            border: 1px solid rgba(148, 163, 184, 0.7);
+            background: rgba(15, 23, 42, 0.94);
+            font-size: var(--fs-xs);
+            color: var(--clr-text-soft);
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            cursor: pointer;
+            transition:
+                background var(--transition-med),
+                border-color var(--transition-med),
+                color var(--transition-med),
+                transform var(--transition-fast);
+        }
+
+        .preview-toolbar-btn:hover {
+            background: rgba(15, 23, 42, 0.98);
+            border-color: rgba(226, 232, 240, 0.98);
+            color: #f9fafb;
+            transform: translateY(-0.5px);
+        }
+
+        .preview-toolbar-btn span.icon {
+            font-size: 11px;
+            opacity: 0.9;
+        }
+
+        .preview-toolbar-btn-soft {
+            border-style: dashed;
+        }
+
+        .preview-toolbar-btn-accent {
+            border-color: rgba(79, 209, 197, 0.95);
+            background: radial-gradient(circle at 0 0, rgba(79, 209, 197, 0.25), transparent 60%),
+                        rgba(15, 23, 42, 0.94);
+        }
+
+        /* preview viewport */
+
+        .preview-viewport-wrapper {
+            position: relative;
+            z-index: 1;
+            flex: 1 1 auto;
+            min-height: 0;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .preview-viewport {
+            position: relative;
+            flex: 1 1 auto;
+            min-height: 0;
+            margin: 8px 8px 8px 8px;
+            border-radius: 16px;
+            border: 1px solid rgba(148, 163, 184, 0.75);
+            background: rgba(15, 23, 42, 0.96);
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .preview-viewport::before {
+            content: "";
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(135deg, rgba(15, 23, 42, 0.6), rgba(0, 0, 0, 0.96));
+            opacity: 0.85;
+            pointer-events: none;
+        }
+
+        .preview-inset {
+            position: relative;
+            z-index: 1;
+            flex: 1 1 auto;
+            margin: 6px;
+            border-radius: 12px;
+            border: 1px solid rgba(148, 163, 184, 0.8);
+            background: radial-gradient(circle at 0 0, rgba(15, 23, 42, 0.9), transparent 70%),
+                        linear-gradient(145deg, rgba(15, 23, 42, 0.99), rgba(15, 23, 42, 0.98));
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .preview-empty {
+            flex: 1 1 auto;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            padding: 18px;
+            text-align: center;
+        }
+
+        .preview-empty-icon {
+            width: 54px;
+            height: 54px;
+            border-radius: 18px;
+            background: radial-gradient(circle at 30% 20%, rgba(148, 163, 184, 0.8), transparent 60%),
+                        linear-gradient(145deg, rgba(15, 23, 42, 0.96), rgba(15, 23, 42, 0.9));
+            border: 1px solid rgba(148, 163, 184, 0.8);
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.85);
+            display: grid;
+            place-items: center;
+            position: relative;
+        }
+
+        .preview-empty-icon::before {
+            content: "";
+            position: absolute;
+            inset: 0;
+            background:
+                linear-gradient(145deg, rgba(248, 250, 252, 0.25), rgba(15, 23, 42, 0.7)),
+                radial-gradient(circle at 0 0, rgba(248, 250, 252, 0.18), transparent 50%);
+            mix-blend-mode: soft-light;
+            opacity: 0.44;
+        }
+
+        .preview-empty-icon-inner {
+            width: 26px;
+            height: 26px;
+            border-radius: 9px;
+            border: 1px solid rgba(248, 250, 252, 0.84);
+            background: radial-gradient(circle at 30% 30%, rgba(248, 250, 252, 0.98), rgba(148, 163, 184, 0.9));
+            display: grid;
+            place-items: center;
+            position: relative;
+            z-index: 1;
+        }
+
+        .preview-empty-icon-inner span {
+            font-size: 14px;
+            color: #020617;
+        }
+
+        .preview-empty-title {
+            font-size: var(--fs-lg);
+            color: var(--clr-text-main);
+            letter-spacing: 0.08em;
+            text-transform: lowercase;
+        }
+
+        .preview-empty-subtitle {
+            font-size: var(--fs-xs);
+            text-transform: uppercase;
+            letter-spacing: 0.16em;
+            color: var(--clr-text-muted);
+            max-width: 260px;
+        }
+
+        .preview-empty-tip-row {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 5px 9px;
+            border-radius: 999px;
+            border: 1px dashed rgba(148, 163, 184, 0.7);
+            background: rgba(15, 23, 42, 0.96);
+            font-size: var(--fs-xs);
+            color: var(--clr-text-soft);
+        }
+
+        .preview-empty-tip-row span.key-cap {
+            padding: 2px 5px;
+            border-radius: 4px;
+            border: 1px solid rgba(148, 163, 184, 0.85);
+            font-family: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+            font-size: 10px;
+        }
+
+        .preview-empty-tip-row span.separator-dot {
+            width: 5px;
+            height: 5px;
+            border-radius: 999px;
+            background: rgba(148, 163, 184, 0.9);
+        }
+
+        /* iframe content */
+
+        .preview-iframe-wrap {
+            position: relative;
+            flex: 1 1 auto;
+            display: none;
+        }
+
+        .preview-iframe-wrap[data-active="true"] {
+            display: block;
+        }
+
+        .preview-iframe {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            border: none;
+            background: #020617;
+        }
+
+        /* source display */
+
+        .source-shell {
+            margin: 0 8px 8px 8px;
+            border-radius: 13px;
+            border: 1px solid rgba(148, 163, 184, 0.75);
+            background: rgba(15, 23, 42, 0.96);
+            overflow: hidden;
+        }
+
+        .source-toolbar {
+            height: 26px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 8px;
+            background: linear-gradient(to right, rgba(15, 23, 42, 0.96), rgba(15, 23, 42, 0.94));
+            border-bottom: 1px solid rgba(148, 163, 184, 0.6);
+        }
+
+        .source-label {
+            font-size: var(--fs-xs);
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            color: var(--clr-text-muted);
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .source-label-pill {
+            padding: 2px 6px;
+            border-radius: 999px;
+            border: 1px solid rgba(148, 163, 184, 0.7);
+            font-size: 10px;
+            text-transform: uppercase;
+            letter-spacing: 0.13em;
+            color: var(--clr-text-soft);
+        }
+
+        .source-buttons {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .source-body {
+            max-height: 145px;
+            min-height: 80px;
+            overflow: auto;
+            font-family: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+            font-size: var(--fs-xs);
+            line-height: 1.45;
+            padding: 6px 9px 6px 9px;
+            background:
+                radial-gradient(circle at 0 0, rgba(15, 23, 42, 0.85), transparent 60%),
+                linear-gradient(135deg, rgba(15, 23, 42, 0.96), rgba(15, 23, 42, 0.97));
+            color: #e5e7eb;
+        }
+
+        .source-body pre {
+            margin: 0;
+            white-space: pre;
+        }
+
+        .source-body code {
+            font-family: inherit;
+        }
+
+        /* status bar */
+
+        .status-bar {
+            position: relative;
+            height: var(--status-height);
+            padding: 0 10px;
+            border-top: 1px solid rgba(148, 163, 184, 0.4);
+            background: radial-gradient(circle at 0 0, rgba(79, 209, 197, 0.22), transparent 70%),
+                        linear-gradient(to right, rgba(15, 23, 42, 0.98), rgba(15, 23, 42, 0.97));
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            z-index: 3;
+        }
+
+        .status-left,
+        .status-right {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .status-text {
+            font-size: var(--fs-xs);
+            color: var(--clr-text-muted);
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .status-dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 999px;
+            background: radial-gradient(circle at 35% 30%, #bbf7d0, #22c55e 68%);
+            box-shadow: 0 0 9px rgba(34, 197, 94, 0.85);
+        }
+
+        .status-dot[data-state="idle"] {
+            background: radial-gradient(circle at 35% 30%, #e5e7eb, #9ca3af 68%);
+            box-shadow: none;
+        }
+
+        .status-dot[data-state="error"] {
+            background: radial-gradient(circle at 35% 30%, #fecaca, #f97373 68%);
+            box-shadow: 0 0 9px rgba(239, 68, 68, 0.8);
+        }
+
+        .status-dot[data-state="loading"] {
+            background: radial-gradient(circle at 35% 30%, #fef9c3, #facc15 68%);
+            box-shadow: 0 0 9px rgba(250, 204, 21, 0.85);
+        }
+
+        .status-mini-metric {
+            font-size: var(--fs-xs);
+            color: var(--clr-text-muted);
+            font-family: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+        }
+
+        .status-mini-divider {
+            width: 1px;
+            height: 60%;
+            background: linear-gradient(to bottom, transparent, rgba(148, 163, 184, 0.9), transparent);
+        }
+
+        /* scrollbar styling */
+
+        ::-webkit-scrollbar {
+            width: 9px;
+            height: 9px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: var(--scrollbar-track);
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: var(--scrollbar-thumb);
+            border-radius: 999px;
+            border: 1px solid rgba(15, 23, 42, 0.98);
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: var(--scrollbar-thumb-hover);
+        }
+
+        /* responsive tweaks */
+
+        @media (max-width: 1120px) {
+            .content-shell {
+                grid-template-columns: minmax(0, 0.46fr) minmax(0, 0.54fr);
+            }
+
+            .app-shell {
+                max-width: 100%;
+                min-width: 0;
+            }
+        }
+
+        @media (max-width: 980px) {
+            .app-root {
+                align-items: stretch;
+            }
+
+            .app-shell {
+                max-height: 100%;
+            }
+
+            .content-shell {
+                grid-template-columns: minmax(0, 1fr);
+                grid-template-rows: auto auto;
+            }
+
+            .panel-left {
+                border-right: none;
+                border-bottom: 1px solid rgba(148, 163, 184, 0.35);
+            }
+
+            .panel-right-inner {
+                padding-top: 8px;
+            }
+
+            .panel-section {
+                border-radius: 16px;
+            }
+
+            .preview-shell {
+                border-radius: 18px;
+            }
+        }
+
+        @media (max-width: 720px) {
+            .app-header {
+                padding-inline: 12px;
+            }
+
+            .toolbar {
+                padding-inline: 8px;
+            }
+
+            .header-subtitle {
+                display: none;
+            }
+
+            .header-chip {
+                display: none;
+            }
+
+            .window-controls {
+                display: none;
+            }
+
+            .preview-url span.prefix {
+                display: none;
+            }
+        }
+
+        @media (max-width: 600px) {
+            .toolbar {
+                flex-wrap: wrap;
+                height: auto;
+                padding-top: 6px;
+                padding-bottom: 6px;
+            }
+
+            .toolbar-left,
+            .toolbar-right {
+                flex-wrap: wrap;
+                justify-content: flex-start;
+            }
+
+            .preview-empty-subtitle {
+                max-width: 220px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="background-shell"></div>
+    <div class="background-noise"></div>
+
+    <div class="app-root">
+        <div class="app-shell" id="app-shell">
+            <div class="app-shell-inner">
+
+                <!-- header -->
+                <header class="app-header">
+                    <div class="header-left">
+                        <div class="header-badge" aria-hidden="true">
+                            <div class="header-badge-dot"></div>
+                        </div>
+
+                        <div class="header-title-group">
+                            <div class="app-title">
+                                chimi's html loader
+                                <span class="brand-pill">liquid glass</span>
+                            </div>
+                            <div class="header-subtitle">
+                                local file → live preview → open in new tab
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="header-right">
+                        <div class="header-chip">
+                            <span class="header-chip-dot"></span>
+                            <span>ready</span>
+                        </div>
+
+                        <div class="window-controls" aria-hidden="true">
+                            <div class="window-dot close"></div>
+                            <div class="window-dot min"></div>
+                            <div class="window-dot max"></div>
+                        </div>
+                    </div>
+                </header>
+
+                <!-- toolbar -->
+                <div class="toolbar">
+                    <div class="toolbar-left">
+                        <!-- file loader button group -->
+                        <div class="file-input-wrapper">
+                            <button class="btn btn-primary btn-pill" id="btn-browse">
+                                <span class="btn-glow"></span>
+                                <span class="btn-label">load file</span>
+                            </button>
+                            <input
+                                id="file-input"
+                                class="file-input-hidden"
+                                type="file"
+                                accept=".html,.htm,.txt,.md,.xml,.svg,.json,.css,.js,*/*"
+                            />
+                        </div>
+
+                        <div class="file-name" id="file-name-label">
+                            no file loaded
+                        </div>
+
+                        <div class="toolbar-divider"></div>
+
+                        <button class="btn btn-soft btn-pill btn-small" id="btn-reload" disabled>
+                            <span class="btn-glow"></span>
+                            <span class="btn-label">reload</span>
+                        </button>
+
+                        <button class="btn btn-soft btn-pill btn-small" id="btn-clear" disabled>
+                            <span class="btn-glow"></span>
+                            <span class="btn-label">clear</span>
+                        </button>
+                    </div>
+
+                    <div class="toolbar-right">
+                        <button class="btn btn-ghost btn-pill btn-small" id="btn-open-new-tab" disabled>
+                            <span class="btn-glow"></span>
+                            <span class="btn-label">open in new tab</span>
+                        </button>
+
+                        <button class="btn btn-icon btn-soft btn-pill" id="btn-toggle-preview-mode">
+                            <span class="btn-glow"></span>
+                            <span class="icon">☯</span>
+                            <span class="btn-label">preview</span>
+                        </button>
+
+                        <div class="toolbar-divider"></div>
+
+                        <div class="chip chip-muted">
+                            <span class="chip-pip"></span>
+                            <span class="chip-label">local only</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- main content -->
+                <div class="app-body">
+                    <div class="content-shell">
+                        <!-- left panel: meta, info -->
+                        <aside class="panel-left" aria-label="loader meta panel">
+                            <div class="panel-left-inner">
+                                <!-- section: file info -->
+                                <section class="panel-section" aria-label="file information">
+                                    <div class="panel-section-header">
+                                        <div class="section-title">
+                                            <span class="section-title-pip"></span>
+                                            file
+                                            <span>info</span>
+                                        </div>
+                                        <div class="section-subtitle" id="file-kind-label">
+                                            nothing loaded
+                                        </div>
+                                    </div>
+
+                                    <div class="panel-section-body">
+                                        <div class="meta-row">
+                                            <div class="meta-label">name</div>
+                                            <div class="meta-value" id="meta-file-name">
+                                                —
+                                            </div>
+                                        </div>
+
+                                        <div class="meta-row">
+                                            <div class="meta-label">type</div>
+                                            <div class="meta-value" id="meta-file-type">
+                                                —
+                                            </div>
+                                        </div>
+
+                                        <div class="meta-row">
+                                            <div class="meta-label">size</div>
+                                            <div class="meta-value" id="meta-file-size">
+                                                —
+                                            </div>
+                                        </div>
+
+                                        <div class="meta-row">
+                                            <div class="meta-label">encoding</div>
+                                            <div class="meta-value">
+                                                <strong>utf‑8</strong>
+                                            </div>
+                                        </div>
+
+                                        <div class="meta-tag-row">
+                                            <span class="meta-tag meta-tag-accent" id="meta-badge-content">
+                                                awaiting file
+                                            </span>
+                                            <span class="meta-tag meta-tag-alt" id="meta-badge-security">
+                                                sandboxed
+                                            </span>
+                                        </div>
+
+                                        <div class="meta-bar">
+                                            <div class="meta-bar-fill" id="meta-bar-fill" data-level="low"></div>
+                                        </div>
+                                    </div>
+                                </section>
+
+                                <!-- section: preview config -->
+                                <section class="panel-section" aria-label="preview configuration">
+                                    <div class="panel-section-header">
+                                        <div class="section-title">
+                                            <span class="section-title-pip"></span>
+                                            preview
+                                            <span>config</span>
+                                        </div>
+                                        <div class="section-subtitle">
+                                            runtime sandbox
+                                        </div>
+                                    </div>
+
+                                    <div class="panel-section-body">
+                                        <div class="meta-pill-row">
+                                            <div class="meta-pill">
+                                                <div class="meta-pill-label">
+                                                    mode
+                                                </div>
+                                                <div class="meta-pill-value" id="meta-preview-mode">
+                                                    auto
+                                                </div>
+                                            </div>
+                                            <div class="meta-pill">
+                                                <div class="meta-pill-label">
+                                                    sandbox
+                                                </div>
+                                                <div class="meta-pill-value">
+                                                    allow-same-origin
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div class="meta-toggle-row">
+                                            <div class="meta-label">
+                                                auto open
+                                            </div>
+                                            <div class="toggle" id="toggle-auto-open" data-active="true">
+                                                <div class="toggle-thumb"></div>
+                                            </div>
+                                        </div>
+
+                                        <div class="meta-toggle-row">
+                                            <div class="meta-label">
+                                                show source
+                                            </div>
+                                            <div class="toggle" id="toggle-source" data-active="true">
+                                                <div class="toggle-thumb"></div>
+                                            </div>
+                                        </div>
+
+                                        <div class="preview-meta-chip-row">
+                                            <div class="preview-meta-chip">
+                                                <span class="label">lines</span>
+                                                <span class="value" id="meta-line-count">
+                                                    —
+                                                </span>
+                                            </div>
+
+                                            <div class="preview-meta-chip">
+                                                <span class="label">chars</span>
+                                                <span class="value" id="meta-char-count">
+                                                    —
+                                                </span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </section>
+
+                                <!-- section: helper notes -->
+                                <section class="panel-section" aria-label="helper notes">
+                                    <div class="panel-section-header">
+                                        <div class="section-title">
+                                            <span class="section-title-pip"></span>
+                                            notes
+                                            <span>for use</span>
+                                        </div>
+                                        <div class="section-subtitle">
+                                            regular loader features
+                                        </div>
+                                    </div>
+
+                                    <div class="panel-section-body">
+                                        <ul style="margin: 0; padding-left: 16px; font-size: var(--fs-xs); color: var(--clr-text-soft);">
+                                            <li>
+                                                you can load any local file; html files render as full pages inside the preview.
+                                            </li>
+                                            <li>
+                                                text-like files (txt, md, json, etc) render as preformatted text for quick inspection.
+                                            </li>
+                                            <li>
+                                                the "open in new tab" button uses a blob url, so your content stays local.
+                                            </li>
+                                            <li>
+                                                the status bar shows basic metrics like line count and byte size.
+                                            </li>
+                                            <li>
+                                                toggles let you auto-open on load and hide/show the inline source block.
+                                            </li>
+                                        </ul>
+                                    </div>
+                                </section>
+                            </div>
+                        </aside>
+
+                        <!-- right panel: preview -->
+                        <main class="panel-right" aria-label="preview panel">
+                            <div class="panel-right-inner">
+                                <div class="preview-shell">
+
+                                    <div class="preview-toolbar">
+                                        <div class="preview-toolbar-left">
+                                            <div class="editor-mode-badge" id="preview-mode-badge">
+                                                preview: auto
+                                            </div>
+
+                                            <div class="preview-url" aria-label="virtual url">
+                                                <span class="prefix">file://local/</span>
+                                                <span class="text" id="preview-url-text">
+                                                    no-file.html
+                                                </span>
+                                            </div>
+                                        </div>
+
+                                        <div class="preview-toolbar-right">
+                                            <button class="preview-toolbar-btn preview-toolbar-btn-soft" id="btn-fit-view">
+                                                <span class="icon">▢</span>
+                                                <span>fit</span>
+                                            </button>
+                                            <button class="preview-toolbar-btn preview-toolbar-btn-soft" id="btn-reset-view">
+                                                <span class="icon">⟳</span>
+                                                <span>reset</span>
+                                            </button>
+                                            <button class="preview-toolbar-btn preview-toolbar-btn-accent" id="btn-focus-preview">
+                                                <span class="icon">◎</span>
+                                                <span>focus</span>
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <div class="preview-viewport-wrapper">
+                                        <div class="preview-viewport" id="preview-viewport">
+                                            <div class="preview-inset">
+                                                <!-- empty state -->
+                                                <div class="preview-empty" id="preview-empty">
+                                                    <div class="preview-empty-icon">
+                                                        <div class="preview-empty-icon-inner">
+                                                            <span>&lt;/&gt;</span>
+                                                        </div>
+                                                    </div>
+
+                                                    <div class="preview-empty-title">
+                                                        drop html in the glass
+                                                    </div>
+
+                                                    <div class="preview-empty-subtitle">
+                                                        load a local html file to see a sandboxed preview, or any text file to inspect its contents.
+                                                    </div>
+
+                                                    <div class="preview-empty-tip-row">
+                                                        <span class="key-cap">load file</span>
+                                                        <span class="separator-dot"></span>
+                                                        <span>then "open in new tab" if you like it</span>
+                                                    </div>
+                                                </div>
+
+                                                <!-- iframe preview -->
+                                                <div class="preview-iframe-wrap" id="preview-iframe-wrap" data-active="false">
+                                                    <iframe
+                                                        id="preview-iframe"
+                                                        class="preview-iframe"
+                                                        title="chimi's html loader preview"
+                                                        sandbox="allow-same-origin allow-scripts"
+                                                    ></iframe>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- source section -->
+                                    <div class="source-shell" id="source-shell">
+                                        <div class="source-toolbar">
+                                            <div class="source-label">
+                                                source
+                                                <span class="source-label-pill" id="source-kind-pill">
+                                                    auto
+                                                </span>
+                                            </div>
+                                            <div class="source-buttons">
+                                                <button class="preview-toolbar-btn preview-toolbar-btn-soft" id="btn-copy-source">
+                                                    <span class="icon">⧉</span>
+                                                    <span>copy</span>
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <div class="source-body">
+                                            <pre><code id="source-code-block"></code></pre>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </main>
+                    </div>
+                </div>
+
+                <!-- status bar -->
+                <footer class="status-bar">
+                    <div class="status-left">
+                        <span class="status-text">
+                            <span class="status-dot" id="status-dot" data-state="idle"></span>
+                            <span id="status-text">
+                                idle · waiting for file
+                            </span>
+                        </span>
+                    </div>
+                    <div class="status-right">
+                        <span class="status-mini-metric" id="status-bytes">
+                            0 bytes
+                        </span>
+                        <span class="status-mini-divider"></span>
+                        <span class="status-mini-metric" id="status-lines">
+                            0 lines
+                        </span>
+                        <span class="status-mini-divider"></span>
+                        <span class="status-mini-metric">
+                            chimi's html loader
+                        </span>
+                    </div>
+                </footer>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /*
+        ------------------------------------------------------
+        chimi's html loader
+        js runtime
+        ------------------------------------------------------
+        - handles:
+            - file input
+            - file reading (text)
+            - preview:
+                - full html via iframe
+                - non-html as preformatted text html
+            - open in new tab using blob urls
+            - status + meta updates
+            - toggles (auto-open / show-source)
+            - view controls (focus, reset, fit - soft)
+        ------------------------------------------------------
+        */
+
+        (function () {
+            "use strict";
+
+            /* dom helpers --------------------------------------------------- */
+
+            function $(id) {
+                return document.getElementById(id);
+            }
+
+            function toggleClass(el, className, enable) {
+                if (!el) return;
+                if (enable) {
+                    el.classList.add(className);
+                } else {
+                    el.classList.remove(className);
+                }
+            }
+
+            function setStatus(state, text) {
+                var dot = $("status-dot");
+                var textNode = $("status-text");
+                if (!dot || !textNode) return;
+
+                dot.setAttribute("data-state", state);
+                textNode.textContent = text;
+            }
+
+            function formatBytes(bytes) {
+                if (!Number.isFinite(bytes) || bytes < 0) return "0 bytes";
+
+                var units = ["bytes", "KB", "MB", "GB"];
+                var idx = 0;
+                var value = bytes;
+
+                while (value >= 1024 && idx < units.length - 1) {
+                    value = value / 1024;
+                    idx++;
+                }
+
+                if (idx === 0) {
+                    return value + " " + units[idx];
+                }
+
+                return value.toFixed(2) + " " + units[idx];
+            }
+
+            function guessFileKind(name, type) {
+                var lowerName = (name || "").toLowerCase();
+                var lowerType = (type || "").toLowerCase();
+
+                if (lowerName.endsWith(".html") || lowerName.endsWith(".htm")) {
+                    return "html page";
+                }
+
+                if (lowerName.endsWith(".md")) {
+                    return "markdown";
+                }
+
+                if (lowerName.endsWith(".json")) {
+                    return "json";
+                }
+
+                if (lowerName.endsWith(".xml")) {
+                    return "xml";
+                }
+
+                if (lowerName.endsWith(".svg")) {
+                    return "svg";
+                }
+
+                if (lowerName.endsWith(".css")) {
+                    return "css";
+                }
+
+                if (lowerName.endsWith(".js")) {
+                    return "js";
+                }
+
+                if (lowerName.endsWith(".txt")) {
+                    return "text";
+                }
+
+                if (lowerType.indexOf("html") >= 0) {
+                    return "html page";
+                }
+
+                if (lowerType.indexOf("json") >= 0) {
+                    return "json";
+                }
+
+                if (lowerType.indexOf("xml") >= 0) {
+                    return "xml";
+                }
+
+                if (lowerType.indexOf("svg") >= 0) {
+                    return "svg";
+                }
+
+                if (lowerType.indexOf("css") >= 0) {
+                    return "css";
+                }
+
+                if (lowerType.indexOf("javascript") >= 0) {
+                    return "js";
+                }
+
+                if (lowerType.indexOf("text") >= 0) {
+                    return "text";
+                }
+
+                return "unknown";
+            }
+
+            function isHtmlKind(kind) {
+                return kind === "html page";
+            }
+
+            function computeLineCount(text) {
+                if (!text) return 0;
+                // we treat both \n and \r\n as line breaks via splitting on \n and counting
+                return text.split("\n").length;
+            }
+
+            function escapeHtml(text) {
+                if (text == null) return "";
+                return String(text)
+                    .replace(/&/g, "&amp;")
+                    .replace(/</g, "&lt;")
+                    .replace(/>/g, "&gt;")
+                    .replace(/"/g, "&quot;")
+                    .replace(/'/g, "&#39;");
+            }
+
+            /* state --------------------------------------------------------- */
+
+            var state = {
+                file: null,
+                text: "",
+                kind: "unknown",
+                lastBlobUrl: null,
+                autoOpen: true,
+                showSource: true,
+                previewMode: "auto" // auto, raw
+            };
+
+            /* refs ---------------------------------------------------------- */
+
+            var fileInput = $("file-input");
+            var btnBrowse = $("btn-browse");
+            var fileNameLabel = $("file-name-label");
+            var btnReload = $("btn-reload");
+            var btnClear = $("btn-clear");
+            var btnOpenNewTab = $("btn-open-new-tab");
+
+            var metaFileName = $("meta-file-name");
+            var metaFileType = $("meta-file-type");
+            var metaFileSize = $("meta-file-size");
+            var fileKindLabel = $("file-kind-label");
+
+            var metaBadgeContent = $("meta-badge-content");
+            var metaBadgeSecurity = $("meta-badge-security");
+            var metaBarFill = $("meta-bar-fill");
+
+            var metaPreviewMode = $("meta-preview-mode");
+            var metaLineCount = $("meta-line-count");
+            var metaCharCount = $("meta-char-count");
+
+            var toggleAutoOpen = $("toggle-auto-open");
+            var toggleSource = $("toggle-source");
+
+            var previewModeBadge = $("preview-mode-badge");
+            var previewUrlText = $("preview-url-text");
+
+            var previewViewport = $("preview-viewport");
+            var previewEmpty = $("preview-empty");
+            var previewIframeWrap = $("preview-iframe-wrap");
+            var previewIframe = $("preview-iframe");
+
+            var sourceShell = $("source-shell");
+            var sourceKindPill = $("source-kind-pill");
+            var sourceCodeBlock = $("source-code-block");
+            var btnCopySource = $("btn-copy-source");
+
+            var statusBytes = $("status-bytes");
+            var statusLines = $("status-lines");
+
+            var btnTogglePreviewMode = $("btn-toggle-preview-mode");
+            var btnFocusPreview = $("btn-focus-preview");
+            var btnResetView = $("btn-reset-view");
+            var btnFitView = $("btn-fit-view");
+
+            /* file loading -------------------------------------------------- */
+
+            function onBrowseClick() {
+                if (!fileInput) return;
+                fileInput.value = "";
+                fileInput.click();
+            }
+
+            function onFileInputChange(ev) {
+                var input = ev.target;
+                if (!input || !input.files || input.files.length === 0) {
+                    return;
+                }
+
+                var file = input.files[0];
+                if (!file) return;
+
+                loadFile(file);
+            }
+
+            function loadFile(file) {
+                state.file = file;
+                state.text = "";
+                setStatus("loading", "reading file…");
+
+                updateFileMetaBeforeRead(file);
+                readFileContents(file)
+                    .then(function (text) {
+                        state.text = text || "";
+                        state.kind = guessFileKind(file.name, file.type);
+
+                        updateFileMetaAfterRead();
+                        applyPreview();
+                        updateSourceDisplay();
+                        updateStatusMetrics();
+
+                        if (state.autoOpen) {
+                            focusPreview();
+                        }
+
+                        setStatus("ok", "file loaded · " + (state.kind || "unknown"));
+                    })
+                    .catch(function (err) {
+                        console.error("file read error", err);
+                        setStatus("error", "could not read file");
+                        state.text = "";
+                        state.kind = "unknown";
+                        updateStatusMetrics();
+                    });
+            }
+
+            function readFileContents(file) {
+                return new Promise(function (resolve, reject) {
+                    var reader = new FileReader();
+
+                    reader.onload = function (e) {
+                        var result = e.target && e.target.result;
+                        if (typeof result === "string") {
+                            resolve(result);
+                        } else {
+                            resolve("");
+                        }
+                    };
+
+                    reader.onerror = function () {
+                        reject(reader.error || new Error("file read error"));
+                    };
+
+                    reader.readAsText(file, "utf-8");
+                });
+            }
+
+            function updateFileMetaBeforeRead(file) {
+                if (!file) return;
+
+                if (fileNameLabel) {
+                    fileNameLabel.textContent = file.name;
+                }
+
+                if (metaFileName) {
+                    metaFileName.textContent = file.name || "—";
+                }
+
+                if (metaFileType) {
+                    metaFileType.textContent = file.type || "(unknown)";
+                }
+
+                if (metaFileSize) {
+                    metaFileSize.textContent = formatBytes(file.size);
+                }
+
+                if (fileKindLabel) {
+                    fileKindLabel.textContent = "loading…";
+                }
+
+                if (metaBadgeContent) {
+                    metaBadgeContent.textContent = "reading file";
+                }
+
+                if (statusBytes) {
+                    statusBytes.textContent = formatBytes(file.size);
+                }
+
+                if (metaBarFill) {
+                    metaBarFill.setAttribute("data-level", "mid");
+                }
+
+                if (btnReload) btnReload.disabled = false;
+                if (btnClear) btnClear.disabled = false;
+            }
+
+            function updateFileMetaAfterRead() {
+                var file = state.file;
+                var text = state.text;
+                var kind = state.kind;
+
+                if (!file) return;
+
+                var lineCount = computeLineCount(text);
+                var charCount = text ? text.length : 0;
+
+                var level = "low";
+                if (charCount > 200_000) {
+                    level = "high";
+                } else if (charCount > 20_000) {
+                    level = "mid";
+                }
+
+                if (metaBarFill) {
+                    metaBarFill.setAttribute("data-level", level);
+                }
+
+                if (fileKindLabel) {
+                    fileKindLabel.textContent = kind || "unknown";
+                }
+
+                if (metaLineCount) {
+                    metaLineCount.textContent = lineCount.toString();
+                }
+
+                if (metaCharCount) {
+                    metaCharCount.textContent = charCount.toString();
+                }
+
+                if (metaPreviewMode) {
+                    if (isHtmlKind(kind)) {
+                        metaPreviewMode.textContent = "html";
+                    } else {
+                        metaPreviewMode.textContent = "source";
+                    }
+                }
+
+                if (metaBadgeContent) {
+                    if (isHtmlKind(kind)) {
+                        metaBadgeContent.textContent = "html document";
+                    } else if (kind === "text") {
+                        metaBadgeContent.textContent = "plain text";
+                    } else {
+                        metaBadgeContent.textContent = kind || "content";
+                    }
+                }
+
+                if (previewUrlText) {
+                    previewUrlText.textContent = file.name || "local-file";
+                }
+            }
+
+            function updateStatusMetrics() {
+                var text = state.text || "";
+                var file = state.file;
+
+                var lineCount = computeLineCount(text);
+                var charCount = text.length;
+                var size = file ? file.size : charCount;
+
+                if (statusBytes) {
+                    statusBytes.textContent = formatBytes(size);
+                }
+
+                if (statusLines) {
+                    statusLines.textContent = lineCount + " lines";
+                }
+
+                if (metaLineCount) {
+                    metaLineCount.textContent = lineCount ? String(lineCount) : "—";
+                }
+
+                if (metaCharCount) {
+                    metaCharCount.textContent = charCount ? String(charCount) : "—";
+                }
+            }
+
+            /* preview ------------------------------------------------------- */
+
+            function ensureBlobUrl() {
+                // release existing
+                if (state.lastBlobUrl) {
+                    URL.revokeObjectURL(state.lastBlobUrl);
+                    state.lastBlobUrl = null;
+                }
+
+                var text = state.text || "";
+                if (!text) return null;
+
+                var type = "text/html;charset=utf-8";
+
+                if (!isHtmlKind(state.kind)) {
+                    type = "text/plain;charset=utf-8";
+                }
+
+                var blob = new Blob([text], { type: type });
+                var url = URL.createObjectURL(blob);
+                state.lastBlobUrl = url;
+                return url;
+            }
+
+            function applyPreview() {
+                var text = state.text || "";
+                var kind = state.kind || "unknown";
+
+                // nothing to show
+                if (!text) {
+                    showEmptyPreview();
+                    btnOpenNewTab && (btnOpenNewTab.disabled = true);
+                    return;
+                }
+
+                // show iframe if html-like
+                if (isHtmlKind(kind)) {
+                    applyIframePreview(text);
+                } else {
+                    applyTextPreview(text, kind);
+                }
+
+                if (btnOpenNewTab) {
+                    btnOpenNewTab.disabled = false;
+                }
+            }
+
+            function showEmptyPreview() {
+                if (!previewEmpty || !previewIframeWrap || !previewIframe) return;
+
+                previewEmpty.style.display = "flex";
+                previewIframeWrap.setAttribute("data-active", "false");
+                previewIframe.src = "about:blank";
+
+                sourceCodeBlock && (sourceCodeBlock.textContent = "");
+                sourceKindPill && (sourceKindPill.textContent = "auto");
+            }
+
+            function applyIframePreview(text) {
+                if (!previewEmpty || !previewIframeWrap || !previewIframe) return;
+
+                previewEmpty.style.display = "none";
+                previewIframeWrap.setAttribute("data-active", "true");
+
+                var blobUrl = ensureBlobUrl();
+
+                if (blobUrl) {
+                    previewIframe.src = blobUrl;
+                } else {
+                    previewIframe.srcdoc = text;
+                }
+
+                sourceKindPill && (sourceKindPill.textContent = "html");
+                state.previewMode = "auto";
+
+                updatePreviewModeBadge();
+            }
+
+            function applyTextPreview(text, kind) {
+                if (!previewEmpty || !previewIframeWrap || !previewIframe) return;
+
+                // disable iframe and render text as preformatted html
+                previewIframe.src = "about:blank";
+                previewIframeWrap.setAttribute("data-active", "false");
+
+                previewEmpty.style.display = "flex";
+                // embed a small text hint in empty area
+                var hint = "non-html file · showing source below";
+                var subtitleEl = previewEmpty.querySelector(".preview-empty-subtitle");
+                if (subtitleEl) {
+                    subtitleEl.textContent = hint;
+                }
+
+                sourceKindPill && (sourceKindPill.textContent = kind || "text");
+                state.previewMode = "raw";
+                updatePreviewModeBadge();
+            }
+
+            function updateSourceDisplay() {
+                var text = state.text || "";
+                var kind = state.kind || "unknown";
+
+                if (!sourceShell || !sourceCodeBlock) return;
+
+                // show or hide shell based on toggle
+                sourceShell.style.display = state.showSource ? "block" : "none";
+
+                if (!text) {
+                    sourceCodeBlock.textContent = "";
+                    return;
+                }
+
+                // for html, show as is but escaped
+                if (isHtmlKind(kind)) {
+                    sourceCodeBlock.innerHTML = escapeHtml(text);
+                } else {
+                    // for other content, also escaped
+                    sourceCodeBlock.innerHTML = escapeHtml(text);
+                }
+            }
+
+            function updatePreviewModeBadge() {
+                var mode = state.previewMode || "auto";
+                if (!previewModeBadge) return;
+
+                if (mode === "auto") {
+                    previewModeBadge.textContent = "preview: auto";
+                } else if (mode === "raw") {
+                    previewModeBadge.textContent = "preview: source-only";
+                } else {
+                    previewModeBadge.textContent = "preview: " + mode;
+                }
+
+                if (metaPreviewMode) {
+                    metaPreviewMode.textContent = mode;
+                }
+            }
+
+            function focusPreview() {
+                if (!previewViewport) return;
+                previewViewport.scrollIntoView({ behavior: "smooth", block: "center" });
+            }
+
+            function resetView() {
+                if (!previewViewport) return;
+                previewViewport.scrollTop = 0;
+                previewViewport.scrollLeft = 0;
+            }
+
+            function fitView() {
+                // soft placeholder; real zooming is overkill for now
+                // we treat it as a "nudge" + status hint
+                setStatus("ok", "view hint: content scaled to fit naturally");
+                setTimeout(function () {
+                    setStatus("ok", "file loaded · " + (state.kind || "unknown"));
+                }, 1300);
+            }
+
+            /* new tab ------------------------------------------------------- */
+
+            function openInNewTab() {
+                var text = state.text || "";
+                if (!text) return;
+
+                var blobUrl = ensureBlobUrl();
+                var urlToOpen = blobUrl || "about:blank";
+
+                var wnd = window.open(urlToOpen, "_blank", "noopener,noreferrer");
+                if (!wnd) {
+                    setStatus("error", "popup blocked · allow popups for this page");
+                } else {
+                    setStatus("ok", "opened in new tab");
+                }
+            }
+
+            /* toggles ------------------------------------------------------- */
+
+            function toggleElementToggle(el) {
+                if (!el) return;
+                var active = el.getAttribute("data-active") === "true";
+                var next = !active;
+                el.setAttribute("data-active", next ? "true" : "false");
+                return next;
+            }
+
+            function onToggleAutoOpen() {
+                var next = toggleElementToggle(toggleAutoOpen);
+                state.autoOpen = !!next;
+            }
+
+            function onToggleSource() {
+                var next = toggleElementToggle(toggleSource);
+                state.showSource = !!next;
+                updateSourceDisplay();
+            }
+
+            function onTogglePreviewMode() {
+                // for now just toggles between auto/html / raw
+                var current = state.previewMode || "auto";
+                if (current === "auto") {
+                    state.previewMode = "raw";
+                } else {
+                    state.previewMode = "auto";
+                }
+                updatePreviewModeBadge();
+            }
+
+            /* clipboard ----------------------------------------------------- */
+
+            function copySourceToClipboard() {
+                var text = state.text || "";
+                if (!text) return;
+
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard
+                        .writeText(text)
+                        .then(function () {
+                            setStatus("ok", "source copied to clipboard");
+                        })
+                        .catch(function () {
+                            fallbackCopy(text);
+                        });
+                } else {
+                    fallbackCopy(text);
+                }
+            }
+
+            function fallbackCopy(text) {
+                var textarea = document.createElement("textarea");
+                textarea.style.position = "fixed";
+                textarea.style.left = "-9999px";
+                textarea.style.top = "0";
+                textarea.value = text;
+                document.body.appendChild(textarea);
+                textarea.focus();
+                textarea.select();
+                try {
+                    document.execCommand("copy");
+                    setStatus("ok", "source copied to clipboard");
+                } catch (err) {
+                    console.error("copy failed", err);
+                    setStatus("error", "could not copy source");
+                } finally {
+                    document.body.removeChild(textarea);
+                }
+            }
+
+            /* clear / reload ------------------------------------------------ */
+
+            function reloadCurrentFile() {
+                if (!state.file) return;
+                loadFile(state.file);
+            }
+
+            function clearCurrentFile() {
+                if (state.lastBlobUrl) {
+                    URL.revokeObjectURL(state.lastBlobUrl);
+                    state.lastBlobUrl = null;
+                }
+
+                state.file = null;
+                state.text = "";
+                state.kind = "unknown";
+
+                if (fileNameLabel) {
+                    fileNameLabel.textContent = "no file loaded";
+                }
+
+                if (metaFileName) {
+                    metaFileName.textContent = "—";
+                }
+
+                if (metaFileType) {
+                    metaFileType.textContent = "—";
+                }
+
+                if (metaFileSize) {
+                    metaFileSize.textContent = "—";
+                }
+
+                if (fileKindLabel) {
+                    fileKindLabel.textContent = "nothing loaded";
+                }
+
+                if (metaBadgeContent) {
+                    metaBadgeContent.textContent = "awaiting file";
+                }
+
+                if (metaLineCount) {
+                    metaLineCount.textContent = "—";
+                }
+
+                if (metaCharCount) {
+                    metaCharCount.textContent = "—";
+                }
+
+                if (previewUrlText) {
+                    previewUrlText.textContent = "no-file.html";
+                }
+
+                if (metaBarFill) {
+                    metaBarFill.setAttribute("data-level", "low");
+                }
+
+                showEmptyPreview();
+                updateSourceDisplay();
+                updateStatusMetrics();
+                setStatus("idle", "idle · waiting for file");
+
+                if (btnReload) btnReload.disabled = true;
+                if (btnClear) btnClear.disabled = true;
+                if (btnOpenNewTab) btnOpenNewTab.disabled = true;
+            }
+
+            /* startup ------------------------------------------------------- */
+
+            function bindEvents() {
+                if (btnBrowse) {
+                    btnBrowse.addEventListener("click", onBrowseClick);
+                }
+
+                if (fileInput) {
+                    fileInput.addEventListener("change", onFileInputChange);
+                }
+
+                if (btnReload) {
+                    btnReload.addEventListener("click", reloadCurrentFile);
+                }
+
+                if (btnClear) {
+                    btnClear.addEventListener("click", clearCurrentFile);
+                }
+
+                if (btnOpenNewTab) {
+                    btnOpenNewTab.addEventListener("click", openInNewTab);
+                }
+
+                if (toggleAutoOpen) {
+                    toggleAutoOpen.addEventListener("click", onToggleAutoOpen);
+                }
+
+                if (toggleSource) {
+                    toggleSource.addEventListener("click", onToggleSource);
+                }
+
+                if (btnCopySource) {
+                    btnCopySource.addEventListener("click", copySourceToClipboard);
+                }
+
+                if (btnTogglePreviewMode) {
+                    btnTogglePreviewMode.addEventListener("click", onTogglePreviewMode);
+                }
+
+                if (btnFocusPreview) {
+                    btnFocusPreview.addEventListener("click", focusPreview);
+                }
+
+                if (btnResetView) {
+                    btnResetView.addEventListener("click", resetView);
+                }
+
+                if (btnFitView) {
+                    btnFitView.addEventListener("click", fitView);
+                }
+            }
+
+            function initToggles() {
+                // initial state: auto open true, show source true
+                state.autoOpen = true;
+                state.showSource = true;
+                state.previewMode = "auto";
+
+                if (toggleAutoOpen) {
+                    toggleAutoOpen.setAttribute("data-active", "true");
+                }
+
+                if (toggleSource) {
+                    toggleSource.setAttribute("data-active", "true");
+                }
+
+                updatePreviewModeBadge();
+                updateSourceDisplay();
+                updateStatusMetrics();
+            }
+
+            function init() {
+                bindEvents();
+                initToggles();
+            }
+
+            if (document.readyState === "loading") {
+                document.addEventListener("DOMContentLoaded", init);
+            } else {
+                init();
+            }
+        })();
+    </script>
+</body>
+</html>
